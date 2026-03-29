@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.env
+venv/
+.venv/
+
+# Docker volumes (never commit these)
+cassandra1_data/
+cassandra2_data/
+cassandra3_data/
+grafana_data/
+
+# Spark checkpoints
+checkpoints/
+/tmp/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

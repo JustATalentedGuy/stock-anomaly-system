@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>STAXMON — Stock Tick Anomaly Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;700;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:       #080b10;
+    --surface:  #0e1420;
+    --border:   #1a2540;
+    --accent:   #00e5ff;
+    --green:    #00ff88;
+    --red:      #ff3b5c;
+    --yellow:   #ffcc00;
+    --orange:   #ff7800;
+    --muted:    #3a4a6a;
+    --text:     #c8d8f8;
+    --dim:      #5a6a8a;
+    --mono:     'JetBrains Mono', monospace;
+    --display:  'Syne', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.04) 2px,
+      rgba(0,0,0,0.04) 4px
+    );
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  /* ---- HEADER ---- */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    font-family: var(--display);
+    font-weight: 800;
+    font-size: 22px;
+    letter-spacing: -0.5px;
+    color: var(--accent);
+    text-shadow: 0 0 20px rgba(0,229,255,0.5);
+  }
+  .logo span { color: var(--dim); font-weight: 400; font-size: 13px; margin-left: 10px; }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    font-size: 11px;
+    color: var(--dim);
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green);
+    animation: pulse 2s infinite;
+    display: inline-block;
+    margin-right: 5px;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  #clock {
+    font-size: 13px;
+    color: var(--accent);
+    font-weight: 500;
+    letter-spacing: 1px;
+  }
+
+  /* ---- LAYOUT ---- */
+  main {
+    padding: 16px 20px;
+    display: grid;
+    gap: 14px;
+  }
+
+  /* ---- SYMBOL CARDS ---- */
+  .cards-row {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 10px;
+  }
+
+  .symbol-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 14px 16px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+
+  .symbol-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent);
+    opacity: 0.6;
+  }
+
+  .symbol-card.crash { border-color: var(--red); }
+  .symbol-card.crash::before { background: var(--red); opacity: 1; }
+  .symbol-card.volatile { border-color: var(--orange); }
+  .symbol-card.volatile::before { background: var(--orange); opacity: 1; }
+
+  .card-symbol {
+    font-family: var(--display);
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: white;
+  }
+
+  .card-price {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--green);
+    margin: 6px 0 2px;
+    letter-spacing: -0.5px;
+  }
+
+  .card-price.down { color: var(--red); }
+
+  .card-meta {
+    color: var(--dim);
+    font-size: 10px;
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+  }
+
+  .regime-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 2px;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    margin-top: 6px;
+  }
+
+  .badge-NORMAL        { background: rgba(0,255,136,0.15); color: var(--green); }
+  .badge-VOLATILE      { background: rgba(255,120,0,0.2);  color: var(--orange); }
+  .badge-CRASH         { background: rgba(255,59,92,0.25); color: var(--red); border: 1px solid var(--red); animation: blink 0.5s infinite; }
+  .badge-RECOVERY      { background: rgba(0,229,255,0.15); color: var(--accent); }
+  .badge-TRENDING_UP   { background: rgba(0,255,136,0.12); color: var(--green); }
+  .badge-TRENDING_DOWN { background: rgba(255,204,0,0.15); color: var(--yellow); }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+
+  /* ---- MIDDLE ROW ---- */
+  .middle-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(255,255,255,0.02);
+  }
+
+  .panel-title {
+    font-family: var(--display);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+
+  .panel-count {
+    font-size: 10px;
+    color: var(--accent);
+  }
+
+  /* ---- MINI SPARKLINE CHART ---- */
+  .chart-area {
+    padding: 12px 16px;
+    height: 200px;
+    position: relative;
+  }
+
+  canvas { width: 100% !important; }
+
+  /* ---- ALERTS TABLE ---- */
+  .alerts-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .alert-stream {
+    max-height: 260px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  .alert-row {
+    display: grid;
+    grid-template-columns: 70px 60px 140px 90px 80px 1fr;
+    gap: 0;
+    padding: 7px 16px;
+    border-bottom: 1px solid rgba(26,37,64,0.6);
+    align-items: center;
+    animation: slideIn 0.3s ease;
+  }
+
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateX(-8px); }
+    to   { opacity: 1; transform: translateX(0); }
+  }
+
+  .alert-row:hover { background: rgba(255,255,255,0.02); }
+
+  .alert-symbol { font-weight: 700; color: white; }
+
+  .alert-type {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 2px 5px;
+    border-radius: 2px;
+    letter-spacing: 0.5px;
+    text-align: center;
+  }
+
+  .type-PRICE_CRASH        { background: rgba(255,59,92,0.25); color: var(--red); border: 1px solid rgba(255,59,92,0.4); }
+  .type-SPREAD_SPIKE       { background: rgba(255,120,0,0.2);  color: var(--orange); }
+  .type-SELL_PRESSURE_SURGE{ background: rgba(255,204,0,0.18); color: var(--yellow); }
+
+  .alert-ts   { color: var(--dim); font-size: 10px; }
+  .alert-val  { color: var(--red); }
+  .alert-state{ color: var(--dim); font-size: 10px; }
+
+  /* Table header */
+  .table-header {
+    display: grid;
+    grid-template-columns: 70px 60px 140px 90px 80px 1fr;
+    gap: 0;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 10px;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    background: rgba(255,255,255,0.01);
+  }
+
+  /* ---- BOTTOM ROW: Feature Table ---- */
+  .bottom-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .feature-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .feature-table th {
+    text-align: left;
+    padding: 8px 16px;
+    font-size: 10px;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    background: rgba(255,255,255,0.01);
+  }
+
+  .feature-table td {
+    padding: 8px 16px;
+    border-bottom: 1px solid rgba(26,37,64,0.5);
+    font-size: 11px;
+  }
+
+  .feature-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+  .bar-cell {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .bar-bg {
+    flex: 1;
+    height: 5px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 0.5s ease;
+  }
+
+  .fill-green  { background: var(--green); }
+  .fill-red    { background: var(--red); }
+  .fill-yellow { background: var(--yellow); }
+  .fill-orange { background: var(--orange); }
+
+  /* ---- MISC ---- */
+  .no-data { padding: 40px; text-align: center; color: var(--muted); }
+
+  .error-banner {
+    padding: 10px 20px;
+    background: rgba(255,59,92,0.1);
+    border-bottom: 1px solid rgba(255,59,92,0.3);
+    color: var(--red);
+    font-size: 11px;
+    display: none;
+  }
+
+  .refresh-info {
+    font-size: 10px;
+    color: var(--dim);
+    padding: 10px 20px;
+    text-align: right;
+    border-top: 1px solid var(--border);
+  }
+
+  @media (max-width: 1200px) {
+    .cards-row { grid-template-columns: repeat(3, 1fr); }
+    .middle-row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo">STAXMON <span>/ Stock Tick Anomaly Monitor</span></div>
+  </div>
+  <div class="header-right">
+    <div><span class="status-dot"></span> LIVE</div>
+    <div id="clock">--:--:--</div>
+    <div id="refresh-label" style="color: var(--dim)">Refreshing every 3s</div>
+  </div>
+</header>
+
+<div class="error-banner" id="error-banner">
+  ⚠ Cannot reach API at <strong id="api-url-display"></strong> — check that the api service is running.
+</div>
+
+<main>
+
+  <!-- Symbol cards -->
+  <div class="cards-row" id="cards-row">
+    <div class="symbol-card"><div class="no-data">Loading…</div></div>
+  </div>
+
+  <!-- Charts + Feature Table -->
+  <div class="middle-row">
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">Price Drop % — 2-Min Windows</div>
+        <div class="panel-count" id="chart-subtitle">last 30 windows</div>
+      </div>
+      <div class="chart-area">
+        <canvas id="price-chart"></canvas>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title">Z-Score Monitor</div>
+        <div class="panel-count">anomaly threshold: −2.0</div>
+      </div>
+      <div class="chart-area">
+        <canvas id="zscore-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Feature engineering table -->
+  <div class="bottom-panel">
+    <div class="panel-header">
+      <div class="panel-title">Feature Engineering — Latest Window per Symbol</div>
+    </div>
+    <table class="feature-table">
+      <thead>
+        <tr>
+          <th>Symbol</th>
+          <th>Avg Price</th>
+          <th>Drop %</th>
+          <th>Z-Score</th>
+          <th>Spread bps</th>
+          <th>Sell Pressure</th>
+          <th>Volume</th>
+          <th>Ticks</th>
+          <th>Regime</th>
+        </tr>
+      </thead>
+      <tbody id="feature-tbody">
+        <tr><td colspan="9" class="no-data">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Alert stream -->
+  <div class="alerts-panel">
+    <div class="panel-header">
+      <div class="panel-title">🚨 Alert Stream</div>
+      <div class="panel-count" id="alert-count">0 alerts</div>
+    </div>
+    <div class="table-header">
+      <div>Symbol</div>
+      <div>Type</div>
+      <div>Timestamp (UTC)</div>
+      <div>Drop %</div>
+      <div>Z-Score</div>
+      <div>State</div>
+    </div>
+    <div class="alert-stream" id="alert-stream">
+      <div class="no-data">Waiting for alerts…</div>
+    </div>
+  </div>
+
+  <div class="refresh-info" id="last-updated">Last updated: —</div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+// -----------------------------------------------
+// CONFIG — change this to match your deployment
+// -----------------------------------------------
+const API_BASE = window.location.hostname === 'localhost'
+  ? 'http://localhost:8000'
+  : `http://${window.location.hostname}:8000`;
+
+document.getElementById('api-url-display').textContent = API_BASE;
+
+const SYMBOLS = ['AAPL', 'TSLA', 'GOOG', 'MSFT', 'NVDA'];
+const COLORS  = {
+  AAPL: '#00e5ff',
+  TSLA: '#ff3b5c',
+  GOOG: '#00ff88',
+  MSFT: '#ffcc00',
+  NVDA: '#c084fc',
+};
+
+// -----------------------------------------------
+// State
+// -----------------------------------------------
+let priceChartInst = null;
+let zscoreChartInst = null;
+let prevPrices = {};
+let alertsKnown = new Set();
+
+// -----------------------------------------------
+// Clock
+// -----------------------------------------------
+function updateClock() {
+  document.getElementById('clock').textContent =
+    new Date().toUTCString().slice(17, 25) + ' UTC';
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// -----------------------------------------------
+// Chart factory
+// -----------------------------------------------
+function makeChart(canvasId, datasets, yLabel, threshold) {
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  const plugins = [];
+
+  const annotations = {};
+  if (threshold !== undefined) {
+    annotations.threshLine = {
+      type: 'line',
+      yMin: threshold,
+      yMax: threshold,
+      borderColor: 'rgba(255,59,92,0.5)',
+      borderDash: [5, 4],
+      borderWidth: 1,
+    };
+  }
+
+  return new Chart(ctx, {
+    type: 'line',
+    data: { datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 400 },
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: {
+          type: 'category',
+          ticks: { color: '#3a4a6a', maxTicksLimit: 8, font: { family: 'JetBrains Mono', size: 9 } },
+          grid: { color: 'rgba(26,37,64,0.8)' },
+        },
+        y: {
+          ticks: { color: '#3a4a6a', font: { family: 'JetBrains Mono', size: 9 } },
+          grid: { color: 'rgba(26,37,64,0.8)' },
+          title: { display: true, text: yLabel, color: '#3a4a6a', font: { size: 9 } },
+        },
+      },
+      plugins: {
+        legend: {
+          labels: { color: '#5a6a8a', font: { family: 'JetBrains Mono', size: 9 }, boxWidth: 10 }
+        },
+        tooltip: {
+          backgroundColor: '#0e1420',
+          borderColor: '#1a2540',
+          borderWidth: 1,
+          titleColor: '#c8d8f8',
+          bodyColor: '#5a6a8a',
+          titleFont: { family: 'JetBrains Mono', size: 10 },
+          bodyFont: { family: 'JetBrains Mono', size: 10 },
+        },
+      },
+    },
+  });
+}
+
+// -----------------------------------------------
+// API fetch with error handling
+// -----------------------------------------------
+async function apiFetch(path) {
+  const res = await fetch(API_BASE + path);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+// -----------------------------------------------
+// Render symbol cards
+// -----------------------------------------------
+function renderCards(summary) {
+  const container = document.getElementById('cards-row');
+  container.innerHTML = '';
+
+  for (const sym of SYMBOLS) {
+    const d = summary[sym] || {};
+    const price = d.latest_price != null ? d.latest_price.toFixed(4) : '—';
+    const prev  = prevPrices[sym];
+    const isDown = prev != null && d.latest_price < prev;
+    const state  = d.market_state || 'NORMAL';
+
+    const card = document.createElement('div');
+    card.className = 'symbol-card' +
+      (state === 'CRASH' ? ' crash' : state === 'VOLATILE' ? ' volatile' : '');
+
+    card.innerHTML = `
+      <div class="card-symbol">${sym}</div>
+      <div class="card-price ${isDown ? 'down' : ''}">$${price}</div>
+      <div><span class="regime-badge badge-${state}">${state.replace('_', ' ')}</span></div>
+      <div class="card-meta">
+        <span>Drop: ${d.price_drop_pct != null ? d.price_drop_pct.toFixed(2) + '%' : '—'}</span>
+        <span>Z: ${d.z_score != null ? d.z_score.toFixed(2) : '—'}</span>
+      </div>
+      <div class="card-meta">
+        <span>Alerts: <strong style="color:var(--red)">${d.total_alerts || 0}</strong></span>
+      </div>
+    `;
+
+    container.appendChild(card);
+    prevPrices[sym] = d.latest_price;
+  }
+}
+
+// -----------------------------------------------
+// Render feature table
+// -----------------------------------------------
+function renderFeatureTable(ticksMap) {
+  const tbody = document.getElementById('feature-tbody');
+  tbody.innerHTML = '';
+
+  for (const sym of SYMBOLS) {
+    const rows = ticksMap[sym];
+    if (!rows || !rows.length) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${sym}</td><td colspan="8" class="no-data">No data</td>`;
+      tbody.appendChild(tr);
+      continue;
+    }
+
+    const d = rows[0]; // latest window
+    const dropPct = d.price_drop_pct != null ? d.price_drop_pct : 0;
+    const zs      = d.z_score != null ? d.z_score : 0;
+    const sp      = d.spread_bps != null ? d.spread_bps : 0;
+    const sellP   = d.sell_pressure != null ? d.sell_pressure : 0;
+
+    const dropFillColor = dropPct > 3 ? 'fill-red' : dropPct > 1.5 ? 'fill-orange' : 'fill-yellow';
+    const zFillColor    = zs < -2 ? 'fill-red' : zs < -1 ? 'fill-orange' : 'fill-green';
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td style="font-weight:700; color:${COLORS[sym] || '#fff'}">${sym}</td>
+      <td>$${d.price != null ? d.price.toFixed(4) : '—'}</td>
+      <td>
+        <div class="bar-cell">
+          <span style="min-width:45px">${dropPct.toFixed(2)}%</span>
+          <div class="bar-bg"><div class="bar-fill ${dropFillColor}" style="width:${Math.min(dropPct / 10 * 100, 100)}%"></div></div>
+        </div>
+      </td>
+      <td style="color:${zs < -2 ? 'var(--red)' : zs < 0 ? 'var(--yellow)' : 'var(--green)'}">
+        ${zs.toFixed(3)}
+      </td>
+      <td>${sp.toFixed(1)} bps</td>
+      <td>
+        <div class="bar-cell">
+          <span style="min-width:40px">${(sellP * 100).toFixed(1)}%</span>
+          <div class="bar-bg"><div class="bar-fill fill-red" style="width:${Math.min(sellP * 100, 100)}%"></div></div>
+        </div>
+      </td>
+      <td>${d.volume != null ? Number(d.volume).toLocaleString() : '—'}</td>
+      <td>${d.tick_count != null ? d.tick_count : '—'}</td>
+      <td><span class="regime-badge badge-${d.market_state || 'NORMAL'}">${(d.market_state || '—').replace('_', ' ')}</span></td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+// -----------------------------------------------
+// Render/update sparkline charts
+// -----------------------------------------------
+function renderCharts(ticksMap) {
+  const LIMIT = 30;
+
+  const pdDatasets = SYMBOLS.map(sym => {
+    const rows = (ticksMap[sym] || []).slice(0, LIMIT).reverse();
+    return {
+      label: sym,
+      data: rows.map(r => r.price_drop_pct != null ? +r.price_drop_pct.toFixed(3) : null),
+      borderColor: COLORS[sym],
+      backgroundColor: COLORS[sym] + '18',
+      tension: 0.4,
+      pointRadius: 0,
+      borderWidth: 1.5,
+      fill: false,
+    };
+  });
+
+  const labels = (() => {
+    // Use first symbol's timestamps as labels
+    const sym = SYMBOLS.find(s => ticksMap[s] && ticksMap[s].length > 0);
+    if (!sym) return [];
+    return (ticksMap[sym] || []).slice(0, LIMIT).reverse().map(r => {
+      if (!r.timestamp) return '';
+      const d = new Date(r.timestamp);
+      return `${d.getUTCHours().toString().padStart(2,'0')}:${d.getUTCMinutes().toString().padStart(2,'0')}:${d.getUTCSeconds().toString().padStart(2,'0')}`;
+    });
+  })();
+
+  const zsDatasets = SYMBOLS.map(sym => {
+    const rows = (ticksMap[sym] || []).slice(0, LIMIT).reverse();
+    return {
+      label: sym,
+      data: rows.map(r => r.z_score != null ? +r.z_score.toFixed(3) : null),
+      borderColor: COLORS[sym],
+      backgroundColor: 'transparent',
+      tension: 0.4,
+      pointRadius: 0,
+      borderWidth: 1.5,
+      fill: false,
+    };
+  });
+
+  if (!priceChartInst) {
+    priceChartInst  = makeChart('price-chart',  pdDatasets, 'Drop %',  null);
+    zscoreChartInst = makeChart('zscore-chart', zsDatasets, 'Z-Score', -2.0);
+  } else {
+    priceChartInst.data.labels  = labels;
+    priceChartInst.data.datasets = pdDatasets;
+    priceChartInst.update('none');
+
+    zscoreChartInst.data.labels  = labels;
+    zscoreChartInst.data.datasets = zsDatasets;
+    zscoreChartInst.update('none');
+  }
+}
+
+// -----------------------------------------------
+// Render alert stream
+// -----------------------------------------------
+function renderAlerts(alerts) {
+  const container = document.getElementById('alert-stream');
+  const countEl   = document.getElementById('alert-count');
+
+  if (!alerts.length) {
+    container.innerHTML = '<div class="no-data">No alerts detected yet</div>';
+    countEl.textContent = '0 alerts';
+    return;
+  }
+
+  countEl.textContent = `${alerts.length} alert${alerts.length !== 1 ? 's' : ''}`;
+
+  // Only re-render if we have new alerts
+  const newKeys = alerts.map(a => `${a.symbol}-${a.timestamp}`);
+  const allNew  = newKeys.filter(k => !alertsKnown.has(k));
+
+  if (allNew.length === 0 && container.children.length > 0) return;
+
+  newKeys.forEach(k => alertsKnown.add(k));
+
+  container.innerHTML = alerts.slice(0, 50).map(a => {
+    const ts = a.timestamp ? new Date(a.timestamp).toUTCString().slice(17, 25) : '—';
+    const val = a.value != null ? a.value.toFixed(3) + '%' : '—';
+    const zs  = a.z_score != null ? a.z_score.toFixed(2) : '—';
+    return `
+      <div class="alert-row">
+        <div class="alert-symbol" style="color:${COLORS[a.symbol] || '#fff'}">${a.symbol}</div>
+        <div><span class="alert-type type-${a.alert_type}">${a.alert_type.replace(/_/g,' ')}</span></div>
+        <div class="alert-ts">${ts} UTC</div>
+        <div class="alert-val">${val}</div>
+        <div class="alert-val">${zs}</div>
+        <div class="alert-state">${(a.market_state || '—').replace('_', ' ')}</div>
+      </div>`;
+  }).join('');
+}
+
+// -----------------------------------------------
+// Main refresh loop
+// -----------------------------------------------
+async function refresh() {
+  try {
+    const [summary, allTicks, alerts] = await Promise.all([
+      apiFetch('/summary'),
+      Promise.all(SYMBOLS.map(s => apiFetch(`/ticks/${s}?limit=30`).then(d => [s, d]))),
+      apiFetch('/alerts?limit=100'),
+    ]);
+
+    document.getElementById('error-banner').style.display = 'none';
+
+    const ticksMap = Object.fromEntries(allTicks);
+
+    renderCards(summary);
+    renderFeatureTable(ticksMap);
+    renderCharts(ticksMap);
+    renderAlerts(alerts);
+
+    document.getElementById('last-updated').textContent =
+      `Last updated: ${new Date().toUTCString()}`;
+
+  } catch (e) {
+    document.getElementById('error-banner').style.display = 'block';
+    console.error('[STAXMON] Refresh error:', e);
+  }
+}
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+
+</body>
+</html>

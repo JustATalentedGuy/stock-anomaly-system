@@ -1,0 +1,188 @@
+{
+  "title": "Stock Tick Anomaly Monitor",
+  "uid": "stock-monitor-v2",
+  "schemaVersion": 38,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-30m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Latest Price per Symbol",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 4 },
+      "datasource": { "type": "marcusolsson-json-datasource", "uid": "StockAPI" },
+      "targets": [
+        {
+          "refId": "A",
+          "urlPath": "/summary",
+          "method": "GET",
+          "fields": [
+            { "name": "latest_price", "jsonPath": "$.*.latest_price" },
+            { "name": "market_state", "jsonPath": "$.*.market_state" }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "orientation": "horizontal",
+        "colorMode": "background"
+      }
+    },
+    {
+      "id": 2,
+      "title": "Price Drop % (AAPL)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "type": "marcusolsson-json-datasource", "uid": "StockAPI" },
+      "targets": [
+        {
+          "refId": "A",
+          "urlPath": "/ticks/AAPL",
+          "queryParams": "limit=60",
+          "method": "GET",
+          "fields": [
+            { "name": "timestamp", "jsonPath": "$[*].timestamp", "type": "time" },
+            { "name": "price_drop_pct", "jsonPath": "$[*].price_drop_pct" }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "lineWidth": 2 },
+          "color": { "mode": "palette-classic" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 2 },
+              { "color": "red", "value": 3 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Z-Score (TSLA)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "type": "marcusolsson-json-datasource", "uid": "StockAPI" },
+      "targets": [
+        {
+          "refId": "A",
+          "urlPath": "/ticks/TSLA",
+          "queryParams": "limit=60",
+          "method": "GET",
+          "fields": [
+            { "name": "timestamp", "jsonPath": "$[*].timestamp", "type": "time" },
+            { "name": "z_score", "jsonPath": "$[*].z_score" }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "lineWidth": 2 },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": -1.5 },
+              { "color": "red", "value": -2.0 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "Recent Alerts",
+      "type": "table",
+      "gridPos": { "x": 0, "y": 12, "w": 24, "h": 8 },
+      "datasource": { "type": "marcusolsson-json-datasource", "uid": "StockAPI" },
+      "targets": [
+        {
+          "refId": "A",
+          "urlPath": "/alerts",
+          "queryParams": "limit=50",
+          "method": "GET",
+          "fields": [
+            { "name": "symbol",       "jsonPath": "$[*].symbol" },
+            { "name": "timestamp",    "jsonPath": "$[*].timestamp", "type": "time" },
+            { "name": "alert_type",   "jsonPath": "$[*].alert_type" },
+            { "name": "value",        "jsonPath": "$[*].value" },
+            { "name": "z_score",      "jsonPath": "$[*].z_score" },
+            { "name": "spread_bps",   "jsonPath": "$[*].spread_bps" },
+            { "name": "market_state", "jsonPath": "$[*].market_state" }
+          ]
+        }
+      ],
+      "options": { "sortBy": [{ "displayName": "timestamp", "desc": true }] },
+      "fieldConfig": {
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "alert_type" },
+            "properties": [
+              {
+                "id": "custom.displayMode",
+                "value": "color-background"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  { "type": "value", "options": { "PRICE_CRASH": { "color": "red" } } },
+                  { "type": "value", "options": { "SPREAD_SPIKE": { "color": "orange" } } },
+                  { "type": "value", "options": { "SELL_PRESSURE_SURGE": { "color": "yellow" } } }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "title": "Volume Heatmap",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 20, "w": 24, "h": 7 },
+      "datasource": { "type": "marcusolsson-json-datasource", "uid": "StockAPI" },
+      "targets": [
+        {
+          "refId": "AAPL",
+          "urlPath": "/ticks/AAPL",
+          "queryParams": "limit=60",
+          "method": "GET",
+          "fields": [
+            { "name": "timestamp", "jsonPath": "$[*].timestamp", "type": "time" },
+            { "name": "AAPL Volume", "jsonPath": "$[*].volume" }
+          ]
+        },
+        {
+          "refId": "TSLA",
+          "urlPath": "/ticks/TSLA",
+          "queryParams": "limit=60",
+          "method": "GET",
+          "fields": [
+            { "name": "timestamp", "jsonPath": "$[*].timestamp", "type": "time" },
+            { "name": "TSLA Volume", "jsonPath": "$[*].volume" }
+          ]
+        },
+        {
+          "refId": "NVDA",
+          "urlPath": "/ticks/NVDA",
+          "queryParams": "limit=60",
+          "method": "GET",
+          "fields": [
+            { "name": "timestamp", "jsonPath": "$[*].timestamp", "type": "time" },
+            { "name": "NVDA Volume", "jsonPath": "$[*].volume" }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "fillOpacity": 20, "lineWidth": 1 }
+        }
+      }
+    }
+  ]
+}
